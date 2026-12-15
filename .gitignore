@@ -1,0 +1,18 @@
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan*
+terraform.tfvars
+crash.log
+
+# AWS Emulator rehearsal (local only)
+emulator_override.tf
+emulator.tfstate*
+.terraform-emulator/
+
+# Local secrets / OS
+.env
+*.pem
+.DS_Store

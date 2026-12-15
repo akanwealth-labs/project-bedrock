@@ -1,0 +1,13 @@
+# Overrides for the upstream Online Boutique chart (./helm-chart, unmodified).
+# The image repository, image tag and Redis connection string are NOT set
+# here: the deploy step passes them with --set, so no account ID, commit SHA
+# or Redis endpoint is ever committed.
+cartDatabase:
+  type: redis
+  inClusterRedis:
+    create: false          # the cart uses ElastiCache instead of a redis-cart pod
+frontend:
+  externalService: false   # the ALB (k8s/ingress.yaml) replaces the LoadBalancer Service
+  platform: aws
+loadGenerator:
+  create: true

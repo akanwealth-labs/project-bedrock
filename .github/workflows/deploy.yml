@@ -1,0 +1,170 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "helm/**"
+      - "k8s/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # OIDC token for aws-actions/configure-aws-credentials
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ROLE_ARN: arn:aws:iam::283083851962:role/bedrock-github-actions
+  CLUSTER_NAME: project-bedrock-cluster
+  LBC_CHART_VERSION: 3.7.1   # matches terraform/policies/lbc-iam-policy.json
+
+jobs:
+  build:
+    name: build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - service: adservice
+            context: src/adservice
+          - service: cartservice
+            context: src/cartservice/src
+          - service: checkoutservice
+            context: src/checkoutservice
+          - service: currencyservice
+            context: src/currencyservice
+          - service: emailservice
+            context: src/emailservice
+          - service: frontend
+            context: src/frontend
+          - service: loadgenerator
+            context: src/loadgenerator
+          - service: paymentservice
+            context: src/paymentservice
+          - service: productcatalogservice
+            context: src/productcatalogservice
+          - service: recommendationservice
+            context: src/recommendationservice
+          - service: shippingservice
+            context: src/shippingservice
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      # linux/amd64 only, tagged with the full 40-character commit SHA.
+      # provenance/sbom off so each tag is a plain amd64 image, not a multi-entry index.
+      - name: Build and push ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.ecr.outputs.registry }}/project-bedrock/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: azure/setup-helm@v4
+
+      - name: Connect kubectl to the cluster
+        run: aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
+
+      # Idempotent, so a freshly re-created cluster gets the controller too.
+      # Its AWS credentials come from the Pod Identity association in Terraform.
+      - name: Install AWS Load Balancer Controller
+        run: |
+          VPC_ID=$(aws eks describe-cluster --name "$CLUSTER_NAME" \
+            --query cluster.resourcesVpcConfig.vpcId --output text)
+          helm repo add eks https://aws.github.io/eks-charts
+          helm repo update eks
+          helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller \
+            -n kube-system --version "$LBC_CHART_VERSION" \
+            --set clusterName="$CLUSTER_NAME" \
+            --set region="$AWS_REGION" \
+            --set vpcId="$VPC_ID" \
+            --set serviceAccount.create=true \
+            --set serviceAccount.name=aws-load-balancer-controller \
+            --wait --timeout 5m
+
+      # A cancelled run can leave the release stuck in pending-*; clear it first.
+      - name: Recover a stuck release
+        run: |
+          STATUS=$(helm status onlineboutique -n online-boutique -o json 2>/dev/null | jq -r .info.status || true)
+          echo "release status: ${STATUS:-none}"
+          case "$STATUS" in
+            pending-install) helm uninstall onlineboutique -n online-boutique --wait ;;
+            pending-upgrade|pending-rollback) helm rollback onlineboutique -n online-boutique --wait ;;
+          esac
+
+      - name: Deploy Online Boutique
+        env:
+          TAG: ${{ github.sha }}
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          PREFIX="$ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/project-bedrock"
+          REDIS=$(aws secretsmanager get-secret-value --secret-id project-bedrock/cart-redis \
+            --query SecretString --output text)
+          echo "::add-mask::$REDIS"
+          helm upgrade --install onlineboutique ./helm-chart \
+            -n online-boutique --create-namespace \
+            -f helm/values-eks.yaml \
+            --set images.repository="$PREFIX" \
+            --set images.tag="$TAG" \
+            --set cartDatabase.connectionString="$REDIS" \
+            --wait --timeout 10m
+
+      - name: Apply the Ingress
+        run: kubectl apply -f k8s/ingress.yaml
+
+      - name: Check the store answers through the ALB
+        run: |
+          # A new ALB takes 2-3 minutes to appear and pass health checks; allow 10.
+          for i in $(seq 60); do
+            ALB=$(kubectl get ingress boutique-ingress -n online-boutique \
+              -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+            if [ -n "$ALB" ]; then
+              CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$ALB/_healthz" || true)
+              echo "attempt $i: http://$ALB/_healthz -> $CODE"
+              if [ "$CODE" = "200" ]; then
+                echo "### Store is up: http://$ALB" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            else
+              echo "attempt $i: ingress has no address yet"
+            fi
+            sleep 10
+          done
+          echo "::error::/_healthz did not return 200"
+          exit 1
