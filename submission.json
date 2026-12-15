@@ -3,5 +3,5 @@
   "full_name": "Akaninyene Asanga",
   "aws_account_id": "283083851962",
   "github_repo": "https://github.com/AkanWealth/project-bedrock",
-  "store_url": "http://REPLACE-WITH-ALB-HOSTNAME"
+  "store_url": "http://k8s-onlinebo-boutique-acadca723c-367490308.us-east-1.elb.amazonaws.com"
 }

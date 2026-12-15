@@ -80,10 +80,16 @@ aws sts get-caller-identity          # Account must be 000000000000
 # 3. Apply twice: the second plan must be empty
 cd terraform
 rm -f emulator.tfstate*              # emulator state is gone once the container stops
+printf 'terraform {\n  backend "local" {\n    path = "emulator.tfstate"\n  }\n}\n' > emulator_override.tf
 export TF_DATA_DIR=.terraform-emulator
 terraform init
 terraform apply -auto-approve -var-file=emulator.tfvars -no-color | tee ../evidence/emulator-apply.txt
 terraform plan -var-file=emulator.tfvars -no-color | tee ../evidence/emulator-replan.txt
+
+# 4. Clean up. Terraform loads *_override.tf no matter which TF_DATA_DIR is set,
+#    so leaving this file in place points real-AWS runs at the emulator state.
+rm -f emulator_override.tf emulator.tfstate*
+unset TF_DATA_DIR
 ```
 
 Result: [`evidence/emulator-apply.txt`](evidence/emulator-apply.txt) ends with `Apply complete! Resources: 69 added`, and [`evidence/emulator-replan.txt`](evidence/emulator-replan.txt) says `No changes.`
@@ -102,7 +108,9 @@ The first apply has to come from the laptop, because it creates the OIDC role th
 ```bash
 cd terraform
 unset TF_DATA_DIR AWS_ENDPOINT_URL AWS_CA_BUNDLE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE
-terraform init
+ls emulator_override.tf 2>/dev/null && echo "remove it first (see Rehearsal step 4)"
+aws sts get-caller-identity                    # your real account, not 000000000000
+terraform init -reconfigure                    # backend "s3"
 terraform apply                                # ~11 minutes
 terraform output -json > ../grading.json
 
@@ -127,7 +135,7 @@ aws configure --profile dev                                # paste that key, reg
 
 aws sts get-caller-identity --profile dev                  # .../user/bedrock-dev-view
 aws secretsmanager describe-secret --secret-id project-bedrock/cart-redis --profile dev   # works
-aws eks update-kubeconfig --name project-bedrock-cluster --region us-east-1 --profile dev --alias dev
+aws eks update-kubeconfig --name project-bedrock-cluster --region us-east-1 --profile dev --alias dev --user-alias bedrock-dev-view
 kubectl --context dev get pods -A                                  # works
 kubectl --context dev auth can-i create deployments -n online-boutique   # no
 kubectl --context dev auth can-i get secrets -n online-boutique          # no

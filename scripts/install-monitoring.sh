@@ -2,7 +2,7 @@
 # Installs kube-prometheus-stack as release "kps" in namespace "monitoring".
 set -euo pipefail
 cd "$(dirname "$0")/.."
-helm upgrade --install kps oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
+helm upgrade --install kps oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack --version 96.2.2 \
   -n monitoring --create-namespace \
   -f monitoring/kps-values.yaml \
   --wait --timeout 10m
