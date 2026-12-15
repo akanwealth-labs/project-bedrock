@@ -207,7 +207,7 @@ Both workflows authenticate to AWS with **GitHub OIDC**. `permissions: id-token:
 The role's trust policy (in `terraform/iam.tf`) accepts only:
 - the federated principal `token.actions.githubusercontent.com`,
 - `aud = sts.amazonaws.com`,
-- `sub` like `repo:AkanWealth/project-bedrock:*`. This covers `:pull_request`, `:ref:refs/heads/main` and `:environment:production`.
+- `sub` like `repo:akanwealth-labs/project-bedrock:*`. This covers `:pull_request`, `:ref:refs/heads/main` and `:environment:production`.
 
 ### `terraform.yml`: infrastructure
 

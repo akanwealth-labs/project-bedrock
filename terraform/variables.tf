@@ -13,7 +13,7 @@ variable "region" {
 variable "github_repository" {
   description = "owner/repo allowed to assume the bedrock-github-actions role."
   type        = string
-  default     = "AkanWealth/project-bedrock"
+  default     = "akanwealth-labs/project-bedrock"
 }
 
 variable "budget_email" {
