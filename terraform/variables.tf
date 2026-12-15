@@ -16,6 +16,12 @@ variable "github_repository" {
   default     = "akanwealth-labs/project-bedrock"
 }
 
+variable "github_repository_immutable" {
+  description = "The same repository in GitHub's immutable OIDC subject format (owner@owner_id/repo@repo_id). Newer organizations send this in the token's sub claim instead of owner/repo. Empty to trust only the classic format."
+  type        = string
+  default     = "akanwealth-labs@369396782/project-bedrock@1497376821"
+}
+
 variable "budget_email" {
   description = "Address that receives the bedrock-budget 80% alert. Set it in terraform.tfvars (not committed) or TF_VAR_budget_email."
   type        = string

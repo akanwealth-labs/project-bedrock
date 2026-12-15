@@ -112,10 +112,15 @@ data "aws_iam_policy_document" "github_assume" {
     }
 
     # Pull requests, pushes and environment jobs of this repository only.
+    # Both spellings name the same repository: the classic owner/repo form and
+    # the immutable owner@id/repo@id form that newer organizations send.
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:*"]
+      values = compact([
+        "repo:${var.github_repository}:*",
+        var.github_repository_immutable == "" ? "" : "repo:${var.github_repository_immutable}:*",
+      ])
     }
   }
 }

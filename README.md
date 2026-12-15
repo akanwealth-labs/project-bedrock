@@ -208,6 +208,7 @@ The role's trust policy (in `terraform/iam.tf`) accepts only:
 - the federated principal `token.actions.githubusercontent.com`,
 - `aud = sts.amazonaws.com`,
 - `sub` like `repo:akanwealth-labs/project-bedrock:*`. This covers `:pull_request`, `:ref:refs/heads/main` and `:environment:production`.
+- The same repository in GitHub's immutable subject format, `repo:akanwealth-labs@369396782/project-bedrock@1497376821:*`. Newer organizations send this form of `sub`, with the owner and repo IDs, instead of the classic one. Both patterns name only this repository.
 
 ### `terraform.yml`: infrastructure
 
